@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1920px;height:1080px;overflow:hidden;background:#06111f;font-family:'Inter',sans-serif}
+#stage{position:absolute;inset:0;perspective:1800px;overflow:hidden}
+#bg{position:absolute;inset:0}
+.layer{position:absolute;inset:0;pointer-events:none}
+.card{position:absolute;left:50%;top:50%;width:1600px;height:940px;margin:-470px 0 0 -800px;border-radius:20px;overflow:hidden;background:#fff;
+  box-shadow:0 60px 120px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.08);will-change:transform,filter,opacity;transform-style:preserve-3d;opacity:0}
+.card .bar{height:40px;background:#e8edf3;display:flex;align-items:center;padding:0 18px;gap:9px;border-bottom:1px solid #d5dde7}
+.card .bar i{width:13px;height:13px;border-radius:50%;display:block}
+.card .bar .url{margin-left:22px;flex:0 0 520px;height:24px;border-radius:12px;background:#fff;color:#55657a;font-size:13px;display:flex;align-items:center;padding:0 14px;gap:8px}
+.card img{display:block;width:1600px;height:900px}
+.cap{position:absolute;left:110px;bottom:80px;display:flex;flex-direction:column;gap:12px;opacity:0}
+.cap .tag{align-self:flex-start;font-size:22px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#0b1a2e;background:linear-gradient(90deg,#7cc242,#3fd0a6);padding:8px 16px;border-radius:8px}
+.cap .t{font-size:64px;font-weight:800;color:#fff;letter-spacing:-.02em;line-height:1.05;text-shadow:0 6px 30px rgba(0,0,0,.6);
+  background:rgba(8,20,38,.78);padding:18px 30px;border-radius:16px;border-left:8px solid #2f7cf6}
+.big{position:absolute;left:0;right:0;text-align:center;color:#fff;font-weight:900;letter-spacing:-.035em}
+#flash{position:absolute;inset:0;background:#fff;opacity:0}
+#vig{position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 55%,rgba(0,0,0,.55) 100%)}
+.gold{background:linear-gradient(100deg,#b8862b 0%,#ffd76a 25%,#fff4c8 40%,#ffd76a 55%,#c9952f 80%,#ffe39a 100%);background-size:300% 100%;
+ -webkit-background-clip:text;background-clip:text;color:transparent}
+.pill{display:inline-flex;align-items:center;gap:18px;background:linear-gradient(90deg,#2357e0,#2f7cf6);color:#fff;font-weight:800;font-size:52px;padding:26px 54px;border-radius:999px;box-shadow:0 20px 60px rgba(47,124,246,.55)}
+.chip{display:inline-block;color:#cfe0f5;font-size:30px;font-weight:600;padding:12px 26px;border:2px solid rgba(255,255,255,.18);border-radius:999px;margin:0 8px;background:rgba(255,255,255,.05)}
+.tile{position:absolute;width:560px;height:315px;border-radius:14px;overflow:hidden;box-shadow:0 30px 60px rgba(0,0,0,.5)}
+.tile img{width:100%;height:100%;display:block}
+</style></head><body>
+<div id="stage">
+  <canvas id="bg" width="1920" height="1080"></canvas>
+  <div class="layer" id="cards"></div>
+  <div class="layer" id="mosaic" style="transform-style:preserve-3d"><div id="wall" style="position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d"></div></div>
+  <div class="layer" id="texts"></div>
+  <div id="vig"></div>
+  <div id="flash"></div>
+</div>
+<script>
+const W=1920,H=1080;
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const P=(t,a,b)=>clamp((t-a)/(b-a));
+const eo=x=>1-Math.pow(1-x,3), ei=x=>x*x*x, eio=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
+const eback=x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2)};
+const expo=x=>x===1?1:1-Math.pow(2,-10*x);
+const lerp=(a,b,x)=>a+(b-a)*x;
+const $=s=>document.querySelector(s);
+const el=(tag,cls,html,parent)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;(parent||$('#texts')).appendChild(e);return e};
+
+// ---------- cards ----------
+function mkCard(src){
+  const c=el('div','card',`<div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><div class="url">🔒 app.clinicasyspro.com.br/odonto</div></div><img src="hd/${src}.png">`,$('#cards'));
+  return c;
+}
+function setT(e,o){ // o: x,y,z,s,rx,ry,rz,op,blur,clip
+  e.style.transform=`translate3d(${o.x||0}px,${o.y||0}px,${o.z||0}px) rotateX(${o.rx||0}deg) rotateY(${o.ry||0}deg) rotateZ(${o.rz||0}deg) scale(${o.s==null?1:o.s})`;
+  e.style.opacity=o.op==null?1:o.op;
+  e.style.filter=o.blur>0.3?`blur(${o.blur}px)`:'none';
+  e.style.clipPath=o.clip||'none';
+}
+function mkCap(tag,text){
+  const c=el('div','cap',`<div class="tag">${tag}</div><div class="t">${text}</div>`);return c;
+}
+function capAnim(c,t,a,b){
+  const i=eo(P(t,a+0.15,a+0.6)), o=P(t,b-0.35,b);
+  if(t<a||t>b){c.style.opacity=0;return}
+  c.style.opacity=1-o;
+  const tg=c.children[0], tx=c.children[1];
+  tg.style.transform=`translateX(${(1-i)*-80}px)`;tg.style.opacity=i;
+  tx.style.clipPath=`inset(0 ${100-100*eo(P(t,a+0.25,a+0.8))}% 0 0 round 16px)`;
+  c.style.transform=`translateY(${o*30}px)`;
+}
+
+// ---------- scenes definition ----------
+const S={hook:[0,3.2],logo:[3.2,6.4],dash:[6.4,10],agenda:[10,13.4],semana:[13.4,16],whats:[16,20],pac:[20,23.4],planos:[23.4,26.4],caixa:[26.4,29.4],radar:[29.4,33.6],mosaic:[33.6,37],offer:[37,41.6],cta:[41.6,47]};
+window.DURATION=47;
+
+const C={
+ dash:mkCard('dashboard'), agenda:mkCard('agenda_dia'), semana:mkCard('agenda_semana'),
+ conf:mkCard('confirmacoes'), whats:mkCard('whatsapp'), pac:mkCard('paciente'),
+ planos:mkCard('planos'), caixa:mkCard('caixa'), radar:mkCard('radar')
+};
+const CAP={
+ dash:mkCap('Painel do dia','Sua clínica inteira<br>em uma tela'),
+ agenda:mkCap('Agenda inteligente','Agenda por dentista,<br>com sugestões da IA'),
+ semana:mkCap('Visão semanal','A semana toda<br>sob controle'),
+ whats:mkCap('WhatsApp integrado','Confirmações automáticas.<br>Menos faltas.'),
+ pac:mkCap('Prontuário digital','Histórico completo<br>do paciente'),
+ planos:mkCap('Planos de tratamento','Orçamentos que<br>viram tratamento'),
+ caixa:mkCap('Financeiro','Caixa do dia<br>sem planilha'),
+ radar:mkCap('Radar de dinheiro perdido','Descubra o que sua<br>clínica deixa na mesa'),
+};
+
+// hook texts
+const hook=[ 'Agenda no papel?', 'Paciente que falta?', 'Dinheiro escapando?' ].map((s,i)=>{const e=el('div','big',s);e.style.fontSize='120px';e.style.top=(250+i*190)+'px';e.style.opacity=0;return e});
+const chega=el('div','big','Chega.');chega.style.cssText+='font-size:260px;top:380px;opacity:0;color:#fff';
+
+// logo scene
+const logoWrap=el('div','',`<div style="display:flex;flex-direction:column;align-items:center">
+  <div id="lgPre" style="color:#9fb6d3;font-size:40px;font-weight:600;letter-spacing:.3em;text-transform:uppercase;margin-bottom:34px">Apresentamos</div>
+  <img id="lgIcon" src="hd/logo_round.png" style="width:280px;height:280px;border-radius:50%;box-shadow:0 0 0 10px rgba(255,255,255,.06),0 0 120px rgba(124,194,66,.45)">
+  <div id="lgName" style="margin-top:40px;font-size:150px;font-weight:900;color:#fff;letter-spacing:-.04em;line-height:1"></div>
+  <div id="lgSub" style="margin-top:26px;font-size:42px;color:#bcd0e8;font-weight:500">Sistema completo para clínicas odontológicas</div></div>`);
+logoWrap.style.cssText='position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0';
+const name='ClinicaSys Pro';
+$('#lgName').innerHTML=[...name].map(ch=>`<span style="display:inline-block">${ch===' '?'&nbsp;':ch}</span>`).join('');
+$('#lgName').querySelectorAll('span').forEach((s,i)=>{if(i>=11){s.style.color='#7cc242'}});
+
+// radar counter overlay
+const radarBadge=el('div','',`<div style="font-size:30px;font-weight:700;color:#0b1a2e;letter-spacing:.08em;text-transform:uppercase">Saldo a receber</div><div id="radarVal" style="font-size:120px;font-weight:900;color:#0b1a2e;letter-spacing:-.03em">R$ 0,00</div>`);
+radarBadge.style.cssText='position:absolute;right:110px;bottom:130px;background:linear-gradient(135deg,#ffd76a,#ffb547);padding:30px 50px;border-radius:26px;box-shadow:0 30px 80px rgba(255,181,71,.45);opacity:0;text-align:left';
+
+// mosaic
+const tiles=['dashboard','agenda_semana','radar','whatsapp','paciente','caixa','planos','confirmacoes','agenda_dia','pacientes','atendimento','dashboard'];
+const tileEls=[];
+for(let r=0;r<3;r++)for(let c=0;c<4;c++){const i=r*4+c;const t=el('div','tile',`<img src="hd/${tiles[i]}.png">`,$('#wall'));t.dataset.r=r;t.dataset.c=c;tileEls.push(t)}
+const mosaicText=el('div','big','Tudo em um <span style="color:#7cc242">só lugar.</span>');mosaicText.style.cssText+='font-size:150px;top:420px;opacity:0;text-shadow:0 10px 60px rgba(0,0,0,.8)';
+
+// offer
+const offer=el('div','',`<div style="text-align:center">
+ <div id="ofPre" style="font-size:44px;color:#9fb6d3;font-weight:600;letter-spacing:.32em;text-transform:uppercase">O sistema é seu</div>
+ <div id="ofL1" class="gold" style="font-size:210px;font-weight:900;letter-spacing:-.02em;line-height:1;margin-top:20px">LICENÇA</div>
+ <div id="ofL2" class="gold" style="font-size:210px;font-weight:900;letter-spacing:-.02em;line-height:1">VITALÍCIA</div>
+ <div id="ofSub" style="font-size:64px;color:#fff;font-weight:800;margin-top:36px">Pague uma vez. <span style="color:#7cc242">Use para sempre.</span></div>
+ <div id="ofChips" style="margin-top:46px"><span class="chip">Agenda</span><span class="chip">Prontuário</span><span class="chip">Financeiro</span><span class="chip">WhatsApp</span><span class="chip">Relatórios</span></div></div>`);
+offer.style.cssText='position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0';
+$('#ofL1').innerHTML=[...'LICENÇA'].map(c=>`<span style="display:inline-block" class="gold">${c}</span>`).join('');
+$('#ofL2').innerHTML=[...'VITALÍCIA'].map(c=>`<span style="display:inline-block" class="gold">${c}</span>`).join('');
+
+// cta
+const cta=el('div','',`<div style="text-align:center;display:flex;flex-direction:column;align-items:center">
+ <div style="display:flex;align-items:center;gap:34px" id="ctaLogo"><img src="hd/logo_round.png" style="width:150px;height:150px;border-radius:50%"><div style="font-size:96px;font-weight:900;color:#fff;letter-spacing:-.04em">ClinicaSys <span style="color:#7cc242">Pro</span></div></div>
+ <div id="ctaH" style="font-size:78px;font-weight:900;color:#fff;margin-top:60px;letter-spacing:-.02em">Veja funcionando agora.</div>
+ <div id="ctaS" style="font-size:40px;color:#bcd0e8;margin-top:14px;font-weight:500">Teste a demonstração — sem cadastro</div>
+ <div id="ctaPill" class="pill" style="margin-top:56px">app.clinicasyspro.com.br/odonto</div>
+ <div id="ctaFoot" style="margin-top:44px;font-size:34px;color:#ffd76a;font-weight:800;letter-spacing:.06em">LICENÇA VITALÍCIA • PAGUE UMA VEZ</div></div>`);
+cta.style.cssText='position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0';
+const cursor=el('div','',`<svg width="64" height="64" viewBox="0 0 24 24"><path d="M4 2l16 11-7 1.5L9.5 21z" fill="#fff" stroke="#0b1a2e" stroke-width="1.4" stroke-linejoin="round"/></svg>`);
+cursor.style.cssText='position:absolute;left:0;top:0;opacity:0;filter:drop-shadow(0 6px 10px rgba(0,0,0,.5))';
+const ripple=el('div','');ripple.style.cssText='position:absolute;width:40px;height:40px;border-radius:50%;border:5px solid #fff;opacity:0';
+
+// light leak
+const leak=el('div','',null,$('#stage'));leak.style.cssText='position:absolute;top:-20%;left:0;width:900px;height:140%;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(140,200,255,.55),rgba(255,255,255,.85),rgba(124,194,66,.5),rgba(255,255,255,0));transform:skewX(-20deg);opacity:0;mix-blend-mode:screen';
+$('#stage').insertBefore(leak,$('#vig'));
+
+// ---------- background canvas ----------
+const ctx=$('#bg').getContext('2d');
+const parts=[];let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+for(let i=0;i<90;i++)parts.push({x:rnd()*W,y:rnd()*H,r:rnd()*2.6+0.6,v:rnd()*18+6,ph:rnd()*6.28});
+function drawBg(t){
+  const g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,'#071427');g.addColorStop(1,'#0b2240');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  const blobs=[[0.2+0.08*Math.sin(t*.4),0.3+0.1*Math.cos(t*.3),700,'rgba(47,124,246,.28)'],[0.8+0.07*Math.cos(t*.35),0.7+0.08*Math.sin(t*.5),650,'rgba(124,194,66,.18)'],[0.55+0.1*Math.sin(t*.25+1),0.15,520,'rgba(63,208,166,.14)']];
+  // offer scene: gold glow
+  const og=P(t,S.offer[0],S.offer[0]+0.6)*(1-P(t,S.offer[1]-0.2,S.offer[1]+0.3));
+  if(og>0)blobs.push([0.5,0.5,900,`rgba(255,200,90,${0.22*og})`]);
+  for(const[bx,by,r,c]of blobs){const rg=ctx.createRadialGradient(bx*W,by*H,0,bx*W,by*H,r);rg.addColorStop(0,c);rg.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=rg;ctx.fillRect(0,0,W,H)}
+  // grid lines
+  ctx.strokeStyle='rgba(255,255,255,0.035)';ctx.lineWidth=1;const off=(t*20)%80;
+  for(let x=-80+off;x<W;x+=80){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
+  for(let y=-80+off;y<H;y+=80){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+  for(const p of parts){const y=(p.y-t*p.v+H*10)%H;const a=0.35+0.35*Math.sin(t*2+p.ph);ctx.fillStyle=`rgba(200,225,255,${a})`;ctx.beginPath();ctx.arc(p.x+Math.sin(t+p.ph)*10,y,p.r,0,6.28);ctx.fill()}
+}
+
+// ---------- card scene helper ----------
+// enter / exit transforms
+function enterT(type,x){ // x 0..1 progress (eased)
+  const k=1-x;
+  switch(type){
+    case 'zoom': return {s:lerp(0.35,1,x),rx:35*k,z:0,op:clamp(x*2),blur:14*k};
+    case 'whipL': return {x:2300*k,blur:40*k,ry:-18*k};
+    case 'whipU': return {y:1300*k,blur:40*k,rx:-25*k};
+    case 'flip': return {ry:-85*k,x:-300*k,op:clamp(x*3),blur:6*k};
+    case 'circle': return {clip:`circle(${lerp(0,80,x)}% at 50% 50%)`};
+    case 'spin': return {rz:-14*k,s:lerp(1.6,1,x),op:clamp(x*2),blur:20*k};
+    default: return {};
+  }
+}
+function exitT(type,x){
+  switch(type){
+    case 'whipL': return {x:-2300*x,blur:40*x,ry:18*x};
+    case 'whipU': return {y:-1300*x,blur:40*x,rx:25*x};
+    case 'flip': return {ry:85*x,x:300*x,op:1-clamp((x-0.6)*3),blur:6*x};
+    case 'zoomThru': return {s:lerp(1,3.2,x),op:1-x,blur:20*x};
+    case 'drop': return {y:900*x,rx:-30*x,op:1-x,s:lerp(1,0.8,x)};
+    case 'fade': return {op:1-x,s:lerp(1,0.92,x)};
+    default: return {};
+  }
+}
+function merge(a,b){const o={...a};for(const k in b){if(k==='clip'){o.clip=b.clip}else if(k==='op'){o.op=(o.op==null?1:o.op)*b.op}else if(k==='s'){o.s=(o.s==null?1:o.s)*b.s}else o[k]=(o[k]||0)+b[k]}return o}
+function cardScene(card,t,[a,b],enter,exit,hold,ed=0.55,xd=0.45){
+  if(t<a-0.05||t>b+xd){card.style.opacity=0;card.style.display='none';return}
+  card.style.display='block';
+  const pi=eo(P(t,a,a+ed)), px=ei(P(t,b,b+xd));
+  const h=hold?hold(P(t,a,b+xd),t):{s:0.88};
+  let o=merge(h,enterT(enter,pi));
+  if(t>b)o=merge(o,exitT(exit,px));
+  setT(card,o);
+}
+
+// ---------- render ----------
+window.render=function(t){
+  drawBg(t);
+  let flash=0;
+
+  // HOOK
+  hook.forEach((e,i)=>{
+    const a=0.15+i*0.7; const x=P(t,a,a+0.35);
+    if(t<a||t>S.hook[1]){e.style.opacity=0;return}
+    const out=P(t,2.45,2.75);
+    e.style.opacity=clamp(x*3)*(1-out);
+    const s=lerp(1.8,1,expo(x));
+    e.style.transform=`scale(${s*(1-out*0.3)}) translateY(${out*-40}px)`;
+    e.style.filter=`blur(${(1-expo(x))*18+out*14}px)`;
+    e.style.color=i===2?'#ffcf5c':'#fff';
+  });
+  {const x=P(t,2.75,2.95),o=P(t,3.05,3.25);chega.style.opacity=t>2.75&&t<3.3?clamp(x*3)*(1-o):0;chega.style.transform=`scale(${lerp(2.4,1,expo(x))+o*1.5})`;chega.style.filter=`blur(${o*20}px)`}
+  flash=Math.max(flash,(1-P(t,3.2,3.6))*(t>=3.2?1:0)*0.95);
+
+  // LOGO
+  if(t>S.logo[0]-0.1&&t<S.logo[1]+0.6){
+    const zt=P(t,S.logo[1]-0.15,S.logo[1]+0.45);
+    logoWrap.style.opacity=1-zt;
+    logoWrap.style.transform=`scale(${1+ei(zt)*4})`;logoWrap.style.filter=`blur(${zt*16}px)`;
+    const ic=P(t,3.35,4.1);const icon=$('#lgIcon');
+    icon.style.transform=`scale(${eback(ic)}) rotate(${(1-eo(ic))*-270}deg)`;icon.style.opacity=clamp(ic*3);
+    const pre=$('#lgPre');const px=P(t,3.25,3.7);pre.style.opacity=px;pre.style.letterSpacing=(0.6-0.3*eo(px))+'em';
+    $('#lgName').querySelectorAll('span').forEach((s,i)=>{const x=P(t,3.9+i*0.045,4.3+i*0.045);s.style.opacity=x;s.style.transform=`translateY(${(1-eback(x))*80}px)`;});
+    const sb=P(t,4.7,5.2);$('#lgSub').style.opacity=sb;$('#lgSub').style.transform=`translateY(${(1-eo(sb))*20}px)`;
+  } else logoWrap.style.opacity=0;
+
+  // CARDS
+  const drift=(from,to,ry1,ry2)=>(p)=>({s:lerp(from,to,p),ry:lerp(ry1,ry2,p),rx:2});
+  cardScene(C.dash,t,S.dash,'zoom','whipL',drift(0.86,0.93,-8,4),0.8);
+  // agenda: push in toward Sofia bar
+  cardScene(C.agenda,t,S.agenda,'whipL','flip',(p,tt)=>{const z=eio(P(tt,11.2,13.0));const s=lerp(0.88,1.55,z);const px=-480,py=-310;return{s,x:-px*(s-0.88)*0.95,y:-py*(s-0.88)*0.95,ry:lerp(-3,0,p)}});
+  cardScene(C.semana,t,S.semana,'flip','drop',drift(0.88,0.95,3,-3));
+  // whatsapp split: two cards
+  {
+    const [a,b]=S.whats;
+    for(const [card,side,delay] of [[C.conf,-1,0],[C.whats,1,0.2]]){
+      if(t<a-0.05||t>b+0.5){card.style.display='none';continue}
+      card.style.display='block';
+      const i=eo(P(t,a+delay,a+delay+0.7)), x=ei(P(t,b,b+0.45));
+      const k=1-i;
+      const p=P(t,a,b);
+      setT(card,{x:side*lerp(430,380,p)+side*1800*k - 0, y:side*-30+lerp(20,-20,p)*side, s:0.56, ry:-side*lerp(16,10,p), rz:side*1.5*k, blur:30*k + 30*x, op:1, z:-50});
+      if(t>b){card.style.transform+=` translateY(${-1500*x}px)`}
+    }
+  }
+  cardScene(C.pac,t,S.pac,'circle','whipU',drift(0.95,1.02,0,0),0.7);
+  cardScene(C.planos,t,S.planos,'whipU','whipL',drift(0.88,0.94,-6,2));
+  cardScene(C.caixa,t,S.caixa,'whipL','fade',drift(0.88,0.94,5,-2));
+  // radar zoom into value
+  cardScene(C.radar,t,S.radar,'spin','zoomThru',(p,tt)=>{const z=eio(P(tt,30.4,31.6));const s=lerp(0.9,2.2,z);const px=-450,py=-72;return{s,x:-px*s*z,y:-py*s*z,ry:lerp(-4,0,z)}},0.6,0.5);
+  {
+    const [a,b]=S.radar;const x=P(t,31.5,32.0);const out=P(t,b-0.1,b+0.3);
+    radarBadge.style.opacity=t>31.5&&t<b+0.3?clamp(x*2)*(1-out):0;
+    radarBadge.style.transform=`scale(${eback(x)}) rotate(${(1-eo(x))*8}deg)`;
+    const v=36083.35*eo(P(t,31.6,32.9));
+    $('#radarVal').textContent='R$ '+v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  }
+  for(const k in CAP){const r=S[k==='whats'?'whats':k];capAnim(CAP[k],t,r[0],r[1])}
+
+  // MOSAIC
+  {
+    const [a,b]=S.mosaic;
+    const vis=t>a-0.1&&t<b+0.4;
+    $('#mosaic').style.display=vis?'block':'none';if(!vis)mosaicText.style.opacity=0;
+    if(vis){
+      const p=P(t,a,b+0.4);
+      const wall=$('#wall');
+      const z=lerp(-900,250,eio(p));
+      wall.style.transform=`translateZ(${z}px) rotateX(${lerp(28,14,p)}deg) rotateZ(${lerp(-10,-4,p)}deg) rotateY(${lerp(-10,6,p)}deg)`;
+      tileEls.forEach((e,i)=>{const r=+e.dataset.r,c=+e.dataset.c;const d=a+0.04*(r*4+c)*1.2;const x=eo(P(t,d,d+0.55));
+        const gx=(c-1.5)*600,gy=(r-1)*345;
+        e.style.left=(gx-280)+'px';e.style.top=(gy-157)+'px';
+        e.style.transform=`translateZ(${(1-x)*900}px) rotateY(${(1-x)*(c<2?-60:60)}deg)`;e.style.opacity=clamp(x*2)*(1-P(t,b,b+0.4));});
+      const mt=P(t,a+1.0,a+1.5),mo=P(t,b-0.05,b+0.35);
+      mosaicText.style.opacity=mt*(1-mo);mosaicText.style.transform=`scale(${lerp(1.3,1,eo(mt))+mo*0.6})`;mosaicText.style.filter=`blur(${(1-mt)*12+mo*16}px)`;
+      $('#cards').style.filter='none';
+    }
+  }
+
+  // OFFER
+  {
+    const [a,b]=S.offer;
+    if(t>a-0.1&&t<b+0.4){
+      const out=P(t,b-0.1,b+0.35);
+      offer.style.opacity=1-out;offer.style.transform=`scale(${1-out*0.15})`;offer.style.filter=`blur(${out*14}px)`;
+      const pr=P(t,a+0.1,a+0.6);$('#ofPre').style.opacity=pr;$('#ofPre').style.transform=`translateY(${(1-eo(pr))*-30}px)`;
+      [...$('#ofL1').children,...$('#ofL2').children].forEach((s,i)=>{const d=a+0.25+i*0.05;const x=P(t,d,d+0.4);
+        s.style.opacity=clamp(x*3);s.style.transform=`translateY(${(1-eback(x))*-220}px) rotate(${(1-eo(x))*-25}deg) scale(${lerp(1.6,1,eo(x))})`;
+        s.style.backgroundPosition=`${(lerp(130,-60,P(t,a+1.3,a+2.6))+i*4)}% 0`;});
+      const sb=P(t,a+1.4,a+1.9);$('#ofSub').style.opacity=sb;$('#ofSub').style.transform=`scale(${lerp(0.8,1,eback(sb))})`;
+      [...$('#ofChips').children].forEach((c,i)=>{const x=P(t,a+2.1+i*0.12,a+2.5+i*0.12);c.style.opacity=x;c.style.display='inline-block';c.style.transform=`translateY(${(1-eback(x))*40}px)`});
+      // shake on impact
+      const sh=(1-P(t,a,a+0.4))*(t>=a?1:0);document.getElementById('stage').style.transform=`translate(${Math.sin(t*90)*14*sh}px,${Math.cos(t*77)*10*sh}px)`;
+    } else {offer.style.opacity=0;}
+    if(!(t>a&&t<a+0.45))document.getElementById('stage').style.transform='none';
+    flash=Math.max(flash,(1-P(t,a,a+0.45))*(t>=a?0.9:0));
+  }
+
+  // CTA
+  {
+    const [a,b]=S.cta;
+    if(t>a-0.1){
+      const i=P(t,a,a+0.6);cta.style.opacity=clamp(i*2)*(1-P(t,b-0.5,b));
+      const lg=P(t,a,a+0.6);$('#ctaLogo').style.transform=`scale(${lerp(0.6,1,eback(lg))})`;$('#ctaLogo').style.opacity=lg;
+      const h=P(t,a+0.4,a+0.9);$('#ctaH').style.opacity=h;$('#ctaH').style.transform=`translateY(${(1-eo(h))*40}px)`;
+      const s=P(t,a+0.7,a+1.1);$('#ctaS').style.opacity=s;
+      const pl=P(t,a+1.0,a+1.5);const pulse=1+0.04*Math.max(0,Math.sin((t-a)*6))*(t>a+1.5?1:0);
+      const click=P(t,a+2.6,a+2.75)*(1-P(t,a+2.75,a+2.95));
+      $('#ctaPill').style.opacity=pl;$('#ctaPill').style.transform=`scale(${lerp(0.5,1,eback(pl))*pulse*(1-click*0.07)})`;
+      $('#ctaPill').style.boxShadow=`0 20px 60px rgba(47,124,246,.55),0 0 0 ${(t>a+1.5?((t-a)*40)%40:0)}px rgba(47,124,246,${t>a+1.5?0.35-(((t-a)*40)%40)/40*0.35:0})`;
+      const ft=P(t,a+1.4,a+1.9);$('#ctaFoot').style.opacity=ft;
+      // cursor
+      const pill=$('#ctaPill').getBoundingClientRect();
+      const cx0=1500,cy0=1000,cx1=pill.left+pill.width*0.62,cy1=pill.top+pill.height*0.55;
+      const cm=eio(P(t,a+1.7,a+2.6));
+      cursor.style.opacity=t>a+1.6?clamp((t-a-1.6)*4)*(1-P(t,b-0.5,b)):0;
+      cursor.style.transform=`translate(${lerp(cx0,cx1,cm)}px,${lerp(cy0,cy1,cm)}px) scale(${1-click*0.2})`;
+      const rp=P(t,a+2.7,a+3.3);ripple.style.opacity=t>a+2.7?(1-rp):0;
+      ripple.style.transform=`translate(${cx1-20}px,${cy1-20}px) scale(${1+rp*5})`;
+    } else {cta.style.opacity=0;cursor.style.opacity=0;ripple.style.opacity=0}
+  }
+
+  // light leaks at transitions
+  const leaks=[6.3,13.35,20,26.4,33.55,41.55];let lk=0,lx=0;
+  for(const L of leaks){const x=P(t,L-0.25,L+0.35);if(x>0&&x<1){lk=Math.sin(x*Math.PI);lx=lerp(-1000,2100,x)}}
+  leak.style.opacity=lk*0.8;leak.style.left=lx+'px';
+  // whoosh flashes
+  for(const L of [16,23.4,29.4]){const x=P(t,L-0.05,L+0.25);if(x>0&&x<1)flash=Math.max(flash,0.35*(1-x))}
+  flash=Math.max(flash,(1-P(t,S.cta[0],S.cta[0]+0.4))*(t>=S.cta[0]?0.7:0));
+  $('#flash').style.opacity=flash;
+};
+window.ready=Promise.all([...document.images].map(i=>i.complete?1:new Promise(r=>{i.onload=r;i.onerror=r}))).then(()=>document.fonts.ready);
+</script></body></html>

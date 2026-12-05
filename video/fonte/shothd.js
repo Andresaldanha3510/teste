@@ -1,0 +1,28 @@
+const { chromium } = require('playwright');
+(async () => {
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 2 });
+  const p = await ctx.newPage();
+  await p.goto('https://app.clinicasyspro.com.br/odonto', { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(()=>{});
+  await p.waitForTimeout(8000);
+  await p.screenshot({ path: 'hd/login.png' });
+  await p.goto('https://app.clinicasyspro.com.br/demo', { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(()=>{});
+  await p.waitForTimeout(10000);
+  await p.screenshot({ path: 'hd/dashboard.png' });
+  const area = async a => { await p.click(`button.ln-area[data-area="${a}"]`); await p.waitForTimeout(4000); };
+  const sub = async (t, name) => { try { await p.getByText(t).filter({ visible: true }).first().click({ timeout: 5000 }); await p.waitForTimeout(4500); await p.screenshot({ path: `hd/${name}.png` }); console.log('ok',name);} catch(e){console.log('fail',name);} };
+  const shot = async n => { await p.screenshot({ path: `hd/${n}.png` }); console.log('ok',n); };
+  await area('agenda'); await shot('agenda_dia');
+  await sub('Semana','agenda_semana');
+  await sub('Confirmações','confirmacoes');
+  await area('atendimento'); await shot('atendimento');
+  await sub('Planos de tratamento','planos');
+  await area('financeiro'); await shot('caixa');
+  await sub('Radar de dinheiro perdido','radar');
+  await area('gestao'); await sub('WhatsApp','whatsapp');
+  await area('pacientes'); await shot('pacientes');
+  await p.locator('button:has-text("Ver")').filter({visible:true}).first().click(); await p.waitForTimeout(5000); await shot('paciente');
+  await p.keyboard.press('Escape'); await p.goto('https://app.clinicasyspro.com.br/demo').catch(()=>{}); await p.waitForTimeout(9000);
+  await area('dentistas'); await shot('dentistas');
+  await b.close();
+})();
