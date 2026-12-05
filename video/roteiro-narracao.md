@@ -1,4 +1,4 @@
-# ClinicaSys Pro — Vídeo promocional (47s)
+# ClinicaSys Pro — Vídeo promocional
 
 Roteiro sincronizado com o vídeo `clinicasys-pro-promo.mp4`. Use para gravar uma locução por cima (celular + fone já resolve) ou para legendar nos anúncios.
 
@@ -19,3 +19,17 @@ Roteiro sincronizado com o vídeo `clinicasys-pro-promo.mp4`. Use para gravar um
 | 0:41–0:47 | Chamada | Veja funcionando agora — app.clinicasyspro.com.br/odonto | "Veja funcionando agora, sem cadastro: app.clinicasyspro.com.br/odonto." |
 
 Observação: todas as telas são capturas reais da demonstração pública (clínica fictícia, dados de exemplo).
+
+## Versão 2 (48s) — vertical e horizontal, com zoom e locução
+
+Arquivos:
+- `clinicasys-pro-vertical-9x16-locucao.mp4` — Reels / TikTok / Stories / Status (principal)
+- `clinicasys-pro-horizontal-16x9-locucao.mp4` — YouTube / site / Facebook
+- `clinicasys-pro-vertical-9x16.mp4` e `clinicasys-pro-horizontal-16x9.mp4` — mesmas versões só com música
+
+Áudio:
+- Locução: ElevenLabs (voz Cajó), encaixada frase a frase em cada cena.
+- Música: "Golden Storm" — Diego Nava, Mixkit (Mixkit Stock Music Free License: uso comercial em vídeo, sem atribuição obrigatória). Cortada a partir de 8,35s para que os drops caiam na revelação do sistema (0:06,75) e na "Licença Vitalícia" (0:37).
+- Sem efeitos de transição; a música abaixa automaticamente sob a voz.
+
+Para gerar de novo: `fonte/video2.html` (timeline e zoom, `?v=1` = vertical), `fonte/render2.js v|h` (quadros), `fonte/mix.py` (mixagem; precisa da música e da locução, que não ficam no repositório).
